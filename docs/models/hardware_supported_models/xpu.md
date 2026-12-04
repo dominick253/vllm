@@ -58,6 +58,7 @@ Note: Online FP8 = [Online Quantization](https://docs.vllm.ai/en/latest/features
 | Qwen/Qwen2.5-VL-32B-Instruct  | Qwen2VLForConditionalGeneration      | BF16/Online FP8 |
 | Qwen/Qwen3-VL-32B-Instruct    | Qwen3VLForConditionalGeneration      | BF16/Online FP8 |
 | Qwen/Qwen3.5-35B-A3B          | Qwen3_5MoeForConditionalGeneration   | BF16/Online FP8 |
+| Qwen/Qwen4-35B-A3B-FP8        | Qwen4MoeForConditionalGeneration     | FP8             |
 | google/gemma-3-27b-it         | Gemma3ForConditionalGeneration       | BF16/Online FP8 |
 | google/gemma-4-31B-it         | Gemma4ForConditionalGeneration       | BF16/Online FP8 |
 | google/gemma-4-26B-A4B-it     | Gemma4ForConditionalGeneration       | BF16/Online FP8 |
@@ -66,6 +67,13 @@ Note: Online FP8 = [Online Quantization](https://docs.vllm.ai/en/latest/features
 
 Qwen3.5 models on XPU use eager execution. MoE decode fusion is opt-in; see the
 [configuration and supported deployments](https://github.com/vllm-project/vllm/blob/main/vllm/models/qwen3_5/xpu/specialized_decode/README.md).
+
+Qwen4 on XPU is validated on text inputs (image and video inputs are not validated) with FP8 weights,
+`--tensor-parallel-size 4` on Arc Pro B60, KV cache `auto` (BF16) or `nvfp4`, and MTP
+(`--speculative-config '{"method": "mtp", "num_speculative_tokens": 3, "index_share_for_mtp_iteration": true}'`).
+With MTP on 4x B60, add `--max-num-seqs 32`: the default 256 exceeds the available Mamba cache blocks.
+Data parallelism is not validated; with `--data-parallel-size` > 1, the default Engram `dp_shared_memory`
+is not supported on XPU and must be turned off (`--engram-config '{"dp_shared_memory": false}'`).
 
 ### Embedding and Reranker Language Models
 
