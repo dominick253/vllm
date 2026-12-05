@@ -70,6 +70,9 @@ from vllm.utils.watch_dog import get_watch_dog, start_watch_dog
 from vllm.v1.core.sched.output import GrammarOutput, SchedulerOutput
 from vllm.v1.executor.abstract import Executor, FailureCallback
 from vllm.v1.executor.vllm_net_devices import set_worker_net_device
+from vllm.v1.executor.xpu_rank_isolation import ENV_FLAG as XPU_ISOLATION_FLAG
+from vllm.v1.executor.xpu_rank_isolation import MASK_ENV as XPU_MASK_ENV
+from vllm.v1.executor.xpu_rank_isolation import rank_isolation as xpu_rank_isolation
 from vllm.v1.metrics.stats import SchedulerIterationDetails
 from vllm.v1.outputs import (
     AsyncModelRunnerOutput,
@@ -363,6 +366,8 @@ class MultiprocExecutor(Executor):
             and not current_platform.is_cpu()
             # Already resolved by _init_executor (never None here).
             and not self.parallel_config.numa_bind
+            # XPU rank isolation patches ZE_AFFINITY_MASK around each start.
+            and os.environ.get(XPU_ISOLATION_FLAG, "0") != "1"
         )
 
     def _start_workers_concurrently(
@@ -891,10 +896,29 @@ class WorkerProc:
         )
 
         # Apply NUMA binding if configured
-        with numa_utils.configure_subprocess(
-            vllm_config, local_rank, process_kind="worker"
-        ):
-            proc.start()
+        isolation = (
+            xpu_rank_isolation(os.environ, local_rank)
+            if current_platform.is_xpu()
+            else None
+        )
+        saved_mask = os.environ.get(XPU_MASK_ENV)
+        if isolation is not None:
+            child_mask, physical_ids = isolation
+            if vllm_config.parallel_config.assigned_physical_gpu_ids is None:
+                vllm_config.parallel_config.assigned_physical_gpu_ids = physical_ids
+            # A spawned child copies os.environ at start(), so it only sees its card.
+            os.environ[XPU_MASK_ENV] = child_mask
+        try:
+            with numa_utils.configure_subprocess(
+                vllm_config, local_rank, process_kind="worker"
+            ):
+                proc.start()
+        finally:
+            if isolation is not None:
+                if saved_mask is None:
+                    os.environ.pop(XPU_MASK_ENV, None)
+                else:
+                    os.environ[XPU_MASK_ENV] = saved_mask
 
         # Close child ends of pipes here in the parent
         ready_writer.close()

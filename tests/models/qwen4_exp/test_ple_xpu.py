@@ -119,9 +119,12 @@ def _build_ngram_embedding(
     cpu_offload: bool,
     ple_embedding_dtype: str | None = None,
     device: str = DEVICE,
+    disk_offload: bool = False,
 ) -> Qwen4ExpNGramEmbedding:
     vllm_config = VllmConfig()
-    vllm_config.engram_config = EngramConfig(cpu_offload=cpu_offload)
+    vllm_config.engram_config = EngramConfig(
+        cpu_offload=cpu_offload, disk_offload=disk_offload
+    )
     config = Qwen4ExpTextConfig(
         ngram_size=3,
         heads_per_ngram=1,
@@ -202,6 +205,57 @@ def test_ngram_embedding_returns_loaded_rows(
     ngram_ids = module.compute_ngram_ids(input_ids, query_start_loc, ngram_context)
     expected = table[ngram_ids.cpu()].flatten(-2)
     assert output.dtype == weight.dtype
+    assert torch.equal(output.cpu().view(torch.uint8), expected.view(torch.uint8))
+
+
+@pytest.mark.parametrize(
+    "ple_embedding_dtype", [None, "float8_e4m3fn"], ids=["bf16", "fp8"]
+)
+def test_ngram_embedding_disk_offload_returns_checkpoint_rows(
+    dist_init: None, tmp_path, ple_embedding_dtype: str | None
+) -> None:
+    """Engram disk_offload allocates no table: rows are read on the host from
+    the checkpoint files, staged before the forward, and match the checkpoint."""
+    from safetensors import safe_open
+    from safetensors.torch import save_file
+
+    from vllm.models.qwen4_exp.xpu.ngram_embedding import (
+        Qwen4ExpPLEDiskOffloadEmbedding,
+        stage_host_rows,
+    )
+
+    module = _build_ngram_embedding(
+        cpu_offload=True, disk_offload=True, ple_embedding_dtype=ple_embedding_dtype
+    )
+    embedding = module.ngram_embedding
+    assert isinstance(embedding, Qwen4ExpPLEDiskOffloadEmbedding)
+    assert embedding.weight.numel() == 0
+
+    torch.manual_seed(0)
+    rows = embedding.org_vocab_size
+    table = torch.randn(rows, module.head_dim).to(embedding.weight.dtype)
+    shard_rows = -(-rows // module.split_ngram_parts)
+    names = {
+        f"ngram_embedding.shard_{i}.weight": shard.contiguous()
+        for i, shard in enumerate(table.split(shard_rows))
+    }
+    path = tmp_path / "ple.safetensors"
+    save_file(names, str(path))
+    with safe_open(str(path), framework="pt") as checkpoint:
+        module.load_weights((name, checkpoint.get_tensor(name)) for name in names)
+        embedding.bind_file_shards()
+
+    query_start_loc = torch.tensor([0, 3, 4], dtype=torch.int32, device=DEVICE)
+    input_ids = torch.tensor([9, 0, 11, 12], dtype=torch.int32, device=DEVICE)
+    ngram_context = torch.tensor([[5, 6], [0, 7]], dtype=torch.int32, device=DEVICE)
+    hidden_states = torch.zeros(4, module.embedding_dim, device=DEVICE)
+
+    stage_host_rows([(module, embedding)], input_ids, query_start_loc, ngram_context)
+    output = module(hidden_states, input_ids, query_start_loc, ngram_context)
+
+    ngram_ids = module.compute_ngram_ids(input_ids, query_start_loc, ngram_context)
+    expected = table[ngram_ids.cpu()].flatten(-2)
+    assert output.device.type == "xpu"
     assert torch.equal(output.cpu().view(torch.uint8), expected.view(torch.uint8))
 
 
