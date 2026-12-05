@@ -135,7 +135,8 @@ def test_apply_chat_template_maps_standard_reasoning_none():
         ("minimal", "low"),
         ("low", "low"),
         ("medium", "high"),
-        ("high", "high"),
+        # Owner rule (2026-12-04, same as Strata): Codex "high" = Qwen "xhigh".
+        ("high", "xhigh"),
         ("xhigh", "xhigh"),
         ("off", "off"),
     ],

@@ -65,7 +65,14 @@ def _reorder_tool_results(
 
 # Qwen4's native levels are xhigh/high/low/off; OpenAI clients also send
 # none/minimal/medium (Codex defaults to medium). Map those to the nearest level.
-_OPENAI_EFFORT_TO_QWEN4 = {"none": "off", "minimal": "low", "medium": "high"}
+# Owner rule (2026-12-04, matches the prior Strata route): Codex "high" means
+# Qwen "xhigh"; "medium" (absent in Qwen4) means "high".
+_OPENAI_EFFORT_TO_QWEN4 = {
+    "none": "off",
+    "minimal": "low",
+    "medium": "high",
+    "high": "xhigh",
+}
 
 class Qwen4Renderer(BaseHfRenderer[HfTokenizer]):
     """Render prompts with the checkpoint's native Qwen4 chat encoder."""
