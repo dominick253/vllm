@@ -63,6 +63,10 @@ def _reorder_tool_results(
     return normalized
 
 
+# Qwen4's native levels are xhigh/high/low/off; OpenAI clients also send
+# none/minimal/medium (Codex defaults to medium). Map those to the nearest level.
+_OPENAI_EFFORT_TO_QWEN4 = {"none": "off", "minimal": "low", "medium": "high"}
+
 class Qwen4Renderer(BaseHfRenderer[HfTokenizer]):
     """Render prompts with the checkpoint's native Qwen4 chat encoder."""
 
@@ -108,8 +112,9 @@ class Qwen4Renderer(BaseHfRenderer[HfTokenizer]):
             )
         if "thinking" in kwargs:
             kwargs["enable_thinking"] = kwargs.pop("thinking")
-        if kwargs.get("reasoning_effort") == "none":
-            kwargs["reasoning_effort"] = "off"
+        effort = kwargs.get("reasoning_effort")
+        if effort in _OPENAI_EFFORT_TO_QWEN4:
+            kwargs["reasoning_effort"] = _OPENAI_EFFORT_TO_QWEN4[effort]
         tools = kwargs.pop("tools", None)
         kwargs = {
             key: value

@@ -128,6 +128,30 @@ def test_apply_chat_template_maps_standard_reasoning_none():
     assert "documents" not in kwargs
 
 
+@pytest.mark.parametrize(
+    ("requested", "rendered"),
+    [
+        ("none", "off"),
+        ("minimal", "low"),
+        ("low", "low"),
+        ("medium", "high"),
+        ("high", "high"),
+        ("xhigh", "xhigh"),
+        ("off", "off"),
+    ],
+)
+def test_apply_chat_template_maps_openai_efforts_to_qwen4_levels(requested, rendered):
+    """OpenAI clients (Codex defaults to medium) send efforts Qwen4 lacks;
+    map them onto its xhigh/high/low/off levels instead of failing."""
+    tokenizer = StubTokenizer()
+    renderer = _make_renderer(tokenizer)
+    params = ChatParams(chat_template_kwargs={"reasoning_effort": requested})
+
+    renderer._apply_chat_template([{"role": "user", "content": "hi"}], params)
+
+    assert tokenizer.calls[-1]["reasoning_effort"] == rendered
+
+
 def test_apply_chat_template_accepts_thinking_alias_and_filters_unknown_kwargs():
     tokenizer = StubTokenizer()
     renderer = _make_renderer(tokenizer)
