@@ -259,6 +259,19 @@ def test_ngram_embedding_disk_offload_returns_checkpoint_rows(
     assert torch.equal(output.cpu().view(torch.uint8), expected.view(torch.uint8))
 
 
+def test_engram_disk_offload_config_accepted_on_xpu() -> None:
+    """EngramConfig(disk_offload=True) validates for Qwen4Exp on XPU."""
+    from types import SimpleNamespace
+
+    from vllm.config.engram import _NGRAM_LAYER_FIELDS
+
+    arch = next(a for a, f in _NGRAM_LAYER_FIELDS.items() if f == "ple_layer_ids")
+    model_config = SimpleNamespace(
+        architecture=arch, hf_text_config=SimpleNamespace(ple_layer_ids=[2])
+    )
+    EngramConfig(disk_offload=True).verify_model_config(model_config)
+
+
 @spawn_new_process_for_each_test
 def _build_pinned_table_and_read_allocator_settings(expected: str) -> None:
     init_test_distributed_environment(1, 1, 0, str(get_open_port()), local_rank=0)
