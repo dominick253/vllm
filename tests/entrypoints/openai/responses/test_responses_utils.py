@@ -240,9 +240,10 @@ class TestResponsesUtils:
             encrypted_content="TOP_SECRET_MESSAGE",
             status=None,
         )
-        with pytest.raises(VLLMValidationError) as exc_info:
-            construct_chat_messages_with_tool_call([item])
-        assert exc_info.value.parameter == "input"
+        # Opaque reasoning from another server (e.g. a client resuming a thread
+        # after a backend switch) is dropped, not rejected.
+        messages = construct_chat_messages_with_tool_call([item])
+        assert messages == [{"role": "assistant", "reasoning": ""}]
 
         output_item = ResponseOutputMessage(
             id="msg_bf585bbbe3d500e0",
@@ -479,8 +480,9 @@ class TestReasoningItemContentPriority:
         formatted = _single_chat_message(item)
         assert formatted["reasoning"] == ""
 
-    def test_encrypted_content_raises(self):
-        """Encrypted content should raise VLLMValidationError."""
+    def test_encrypted_content_ignored_keeps_plain_reasoning(self):
+        """vLLM never emits encrypted_content, so a blob in the input came from
+        another server; ignore it and keep the readable reasoning text."""
         item = ResponseReasoningItem(
             id="reasoning_6",
             summary=[
@@ -499,9 +501,8 @@ class TestReasoningItemContentPriority:
             encrypted_content="ENCRYPTED",
             status=None,
         )
-        with pytest.raises(VLLMValidationError) as exc_info:
-            construct_chat_messages_with_tool_call([item])
-        assert exc_info.value.parameter == "input"
+        messages = construct_chat_messages_with_tool_call([item])
+        assert messages == [{"role": "assistant", "reasoning": "Some content"}]
 
     @patch("vllm.entrypoints.openai.responses.utils.logger")
     def test_summary_with_multiple_entries_uses_first(self, mock_logger):

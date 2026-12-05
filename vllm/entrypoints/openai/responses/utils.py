@@ -567,12 +567,10 @@ def _construct_message_from_response_item(
         )
     if isinstance(item, ResponseReasoningItem):
         reasoning = ""
-        if item.encrypted_content:
-            raise VLLMValidationError(
-                "Encrypted content is not supported.",
-                parameter="input",
-            )
-        elif item.content and len(item.content) >= 1:
+        # vLLM never emits encrypted_content, so a blob here was issued by
+        # another server (a client resuming a thread after a backend switch).
+        # It is opaque to us: drop it and keep any readable reasoning text.
+        if item.content and len(item.content) >= 1:
             reasoning = item.content[0].text
         elif len(item.summary) >= 1:
             reasoning = item.summary[0].text
